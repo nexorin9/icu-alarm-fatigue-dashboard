@@ -1,0 +1,1719 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ICU 报警疲劳指数监控大屏</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            color: #e0e0e0;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .header {
+            text-align: center;
+            padding: 20px 0;
+            border-bottom: 2px solid #3a3a5c;
+            margin-bottom: 30px;
+        }
+
+        .header h1 {
+            font-size: 2.2em;
+            color: #00d4ff;
+            text-shadow: 0 0 20px rgba(0, 212, 255, 0.5);
+            margin-bottom: 10px;
+        }
+
+        .header .subtitle {
+            color: #888;
+            font-size: 0.95em;
+        }
+
+        .dashboard {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 24px;
+            max-width: 1600px;
+            margin: 0 auto;
+        }
+
+        .card {
+            background: rgba(30, 30, 50, 0.8);
+            border-radius: 12px;
+            padding: 20px;
+            border: 1px solid #3a3a5c;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+        }
+
+        .card-title {
+            font-size: 1.2em;
+            color: #00d4ff;
+            margin-bottom: 16px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid #3a3a5c;
+        }
+
+        .card.full-width {
+            grid-column: 1 / -1;
+        }
+
+        /* 床位排名表格 */
+        .bed-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .bed-table th {
+            background: #2a2a4a;
+            color: #00d4ff;
+            padding: 12px 8px;
+            text-align: left;
+            font-weight: 600;
+        }
+
+        .bed-table td {
+            padding: 10px 8px;
+            border-bottom: 1px solid #2a2a4a;
+        }
+
+        .bed-table tr:hover {
+            background: rgba(0, 212, 255, 0.1);
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 10px;
+            font-size: 0.85em;
+            font-weight: 600;
+        }
+
+        .badge-danger {
+            background: #ff4757;
+            color: white;
+        }
+
+        .badge-warning {
+            background: #ffa502;
+            color: #1a1a2e;
+        }
+
+        .badge-success {
+            background: #2ed573;
+            color: #1a1a2e;
+        }
+
+        .trend-up {
+            color: #ff6b6b;
+        }
+
+        .trend-down {
+            color: #7bed9f;
+        }
+
+        .trend-stable {
+            color: #888;
+        }
+
+        /* 热力图 */
+        .heatmap-container {
+            overflow-x: auto;
+        }
+
+        .heatmap {
+            display: grid;
+            gap: 2px;
+            margin-top: 10px;
+        }
+
+        .heatmap-row {
+            display: flex;
+            align-items: center;
+            gap: 2px;
+        }
+
+        .heatmap-label {
+            width: 70px;
+            font-size: 0.85em;
+            color: #888;
+            text-align: right;
+            padding-right: 8px;
+        }
+
+        .heatmap-cell {
+            width: 28px;
+            height: 28px;
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.7em;
+            cursor: pointer;
+            transition: transform 0.2s;
+        }
+
+        .heatmap-cell:hover {
+            transform: scale(1.15);
+            z-index: 10;
+        }
+
+        .heatmap-hours {
+            display: flex;
+            gap: 2px;
+            margin-left: 78px;
+            margin-bottom: 5px;
+        }
+
+        .heatmap-hour {
+            width: 28px;
+            text-align: center;
+            font-size: 0.7em;
+            color: #666;
+        }
+
+        .heatmap-legend {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-top: 15px;
+            justify-content: center;
+        }
+
+        .legend-gradient {
+            display: flex;
+            gap: 2px;
+        }
+
+        .legend-gradient span {
+            width: 24px;
+            height: 16px;
+            border-radius: 2px;
+        }
+
+        /* 状态指示器 */
+        .status {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 20px;
+            padding: 10px 15px;
+            background: rgba(0, 212, 255, 0.1);
+            border-radius: 8px;
+            border-left: 4px solid #00d4ff;
+        }
+
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #2ed573;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .last-update {
+            margin-left: auto;
+            color: #888;
+            font-size: 0.85em;
+        }
+
+        /* 加载状态 */
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #888;
+        }
+
+        .loading::after {
+            content: '...';
+            animation: dots 1.5s infinite;
+        }
+
+        @keyframes dots {
+            0%, 20% { content: '.'; }
+            40% { content: '..'; }
+            60%, 100% { content: '...'; }
+        }
+
+        /* 错误提示 */
+        .error {
+            background: rgba(255, 71, 87, 0.2);
+            border: 1px solid #ff4757;
+            border-radius: 8px;
+            padding: 15px;
+            color: #ff6b6b;
+        }
+
+        /* 响应式 */
+        @media (max-width: 1024px) {
+            .dashboard {
+                grid-template-columns: 1fr;
+            }
+        }
+    /* 实时监控模式（TV） */
+        .tv-mode {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: #000;
+            z-index: 9999;
+            display: none;
+        }
+
+        .tv-mode.active {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .tv-mode .tv-content {
+            flex: 1;
+            display: flex;
+            gap: 20px;
+            padding: 20px;
+        }
+
+        .tv-mode .tv-card {
+            flex: 1;
+            background: rgba(20, 20, 40, 0.9);
+            border-radius: 12px;
+            padding: 20px;
+        }
+
+        .tv-mode .tv-title {
+            color: #00d4ff;
+            font-size: 1.4em;
+            margin-bottom: 15px;
+            text-align: center;
+        }
+
+        .tv-mode .tv-auto-scroll {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #666;
+            font-size: 0.9em;
+        }
+
+        /* 全屏按钮 */
+        .fullscreen-btn {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: rgba(0, 212, 255, 0.2);
+            border: 1px solid #00d4ff;
+            color: #00d4ff;
+            padding: 10px 15px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 0.9em;
+            z-index: 100;
+            transition: all 0.3s;
+        }
+
+        .fullscreen-btn:hover {
+            background: rgba(0, 212, 255, 0.4);
+        }
+
+        /* Canvas 热力图 */
+        .canvas-heatmap-wrapper {
+            position: relative;
+            margin-top: 10px;
+        }
+
+        #heatmapCanvas {
+            display: block;
+        }
+
+        .canvas-tooltip {
+            position: absolute;
+            background: rgba(0, 0, 0, 0.85);
+            border: 1px solid #00d4ff;
+            border-radius: 6px;
+            padding: 8px 12px;
+            color: #fff;
+            font-size: 0.85em;
+            pointer-events: none;
+            z-index: 1000;
+            display: none;
+        }
+
+        .canvas-legend {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-top: 15px;
+            justify-content: center;
+        }
+
+        /* 趋势图 */
+        .trend-container {
+            margin-top: 15px;
+        }
+
+        .bed-selector {
+            margin-bottom: 15px;
+        }
+
+        .bed-selector select {
+            background: #2a2a4a;
+            color: #e0e0e0;
+            border: 1px solid #3a3a5c;
+            padding: 8px 12px;
+            border-radius: 6px;
+            font-size: 0.95em;
+            cursor: pointer;
+        }
+
+        .bed-selector select:focus {
+            outline: none;
+            border-color: #00d4ff;
+        }
+
+        #trendChart {
+            max-height: 300px;
+        }
+
+        /* 班次对比图表 */
+        .shift-container {
+            margin-top: 15px;
+        }
+
+        .shift-summary {
+            display: flex;
+            gap: 20px;
+            margin-bottom: 15px;
+            justify-content: center;
+        }
+
+        .shift-stat {
+            background: rgba(0, 212, 255, 0.1);
+            border: 1px solid #3a3a5c;
+            border-radius: 8px;
+            padding: 12px 20px;
+            text-align: center;
+        }
+
+        .shift-stat-label {
+            font-size: 0.85em;
+            color: #888;
+            margin-bottom: 5px;
+        }
+
+        .shift-stat-value {
+            font-size: 1.4em;
+            font-weight: 600;
+        }
+
+        .shift-stat-value.day {
+            color: #ffa502;
+        }
+
+        .shift-stat-value.night {
+            color: #00d4ff;
+        }
+
+        .shift-stat-value.fatigue {
+            color: #ff4757;
+        }
+
+        #shiftChart {
+            max-height: 280px;
+        }
+
+        /* 报警类型分布图 */
+        #typeChart {
+            max-height: 300px;
+        }
+
+        /* 阈值配置 */
+        .config-container {
+            margin-top: 15px;
+        }
+
+        .config-form {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            padding: 15px;
+            background: rgba(42, 42, 74, 0.5);
+            border-radius: 8px;
+            border: 1px solid #3a3a5c;
+        }
+
+        .config-field {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .config-field label {
+            color: #888;
+            font-size: 0.85em;
+            margin-bottom: 6px;
+        }
+
+        .config-field input, .config-field select {
+            background: #1a1a2e;
+            color: #e0e0e0;
+            border: 1px solid #3a3a5c;
+            border-radius: 6px;
+            padding: 8px 12px;
+            font-size: 0.95em;
+        }
+
+        .config-field input:focus, .config-field select:focus {
+            outline: none;
+            border-color: #00d4ff;
+        }
+
+        .config-actions {
+            display: flex;
+            gap: 10px;
+            margin-top: 15px;
+            justify-content: flex-end;
+        }
+
+        .config-btn {
+            padding: 10px 20px;
+            border-radius: 8px;
+            font-size: 0.9em;
+            cursor: pointer;
+            border: none;
+            transition: all 0.3s;
+        }
+
+        .config-btn-preview {
+            background: rgba(0, 212, 255, 0.2);
+            border: 1px solid #00d4ff;
+            color: #00d4ff;
+        }
+
+        .config-btn-preview:hover {
+            background: rgba(0, 212, 255, 0.4);
+        }
+
+        .config-btn-reset {
+            background: rgba(255, 71, 87, 0.2);
+            border: 1px solid #ff4757;
+            color: #ff4757;
+        }
+
+        .config-btn-reset:hover {
+            background: rgba(255, 71, 87, 0.4);
+        }
+
+        .config-preview-result {
+            margin-top: 15px;
+            padding: 12px;
+            background: rgba(0, 212, 255, 0.1);
+            border-radius: 8px;
+            border-left: 4px solid #00d4ff;
+            display: none;
+        }
+
+        .config-preview-result.active {
+            display: block;
+        }
+
+        .config-preview-result h4 {
+            color: #00d4ff;
+            margin-bottom: 10px;
+        }
+
+        .config-preview-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 5px 0;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+        }
+
+        .config-preview-item:last-child {
+            border-bottom: none;
+        }
+
+        .config-current {
+            display: flex;
+            gap: 20px;
+            margin-top: 10px;
+            padding: 10px;
+            background: rgba(46, 213, 115, 0.1);
+            border-radius: 6px;
+            border: 1px solid rgba(46, 213, 115, 0.3);
+        }
+
+        .config-current-item {
+            text-align: center;
+        }
+
+        .config-current-label {
+            font-size: 0.8em;
+            color: #888;
+        }
+
+        .config-current-value {
+            font-size: 1.2em;
+            color: #2ed573;
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>🏥 ICU 报警疲劳指数监控大屏</h1>
+        <p class="subtitle">实时监控各床位报警疲劳状态，辅助调整报警阈值策略</p>
+    </div>
+
+    <div class="status">
+        <div class="status-dot"></div>
+        <span>系统运行中</span>
+        <span class="last-update" id="lastUpdate">最后更新: --</span>
+    </div>
+
+    <div class="dashboard">
+        <!-- 床位疲劳指数排名 -->
+        <div class="card">
+            <h2 class="card-title">📊 床位疲劳指数排名</h2>
+            <div id="bedRanking">
+                <div class="loading">数据加载中</div>
+            </div>
+        </div>
+
+        <!-- 24小时热力图 -->
+        <div class="card">
+            <h2 class="card-title">🔥 24小时报警热力图</h2>
+            <button class="fullscreen-btn" id="fullscreenBtn" title="全屏模式">⛶ 全屏</button>
+            <div class="canvas-heatmap-wrapper">
+                <canvas id="heatmapCanvas" width="800" height="400"></canvas>
+                <div class="canvas-tooltip" id="heatmapTooltip"></div>
+            </div>
+            <div class="canvas-legend">
+                <span style="color:#888;font-size:0.85em">低</span>
+                <div class="legend-gradient" id="legendGradient"></div>
+                <span style="color:#888;font-size:0.85em">高</span>
+            </div>
+        </div>
+
+        <!-- 床位趋势折线图 -->
+        <div class="card">
+            <h2 class="card-title">📈 床位疲劳指数趋势（7天）</h2>
+            <div class="bed-selector">
+                <select id="trendBedSelector">
+                    <option value="">-- 选择床位 --</option>
+                </select>
+            </div>
+            <div class="trend-container">
+                <canvas id="trendChart"></canvas>
+            </div>
+        </div>
+
+        <!-- 班次对比图表 -->
+        <div class="card">
+            <h2 class="card-title">🌓 白班/夜班报警对比</h2>
+            <div class="bed-selector">
+                <select id="shiftBedSelector">
+                    <option value="">-- 选择床位 --</option>
+                </select>
+            </div>
+            <div class="shift-summary" id="shiftSummary">
+                <div class="shift-stat">
+                    <div class="shift-stat-label">白班报警</div>
+                    <div class="shift-stat-value day" id="dayAlarms">--</div>
+                </div>
+                <div class="shift-stat">
+                    <div class="shift-stat-label">夜班报警</div>
+                    <div class="shift-stat-value night" id="nightAlarms">--</div>
+                </div>
+                <div class="shift-stat">
+                    <div class="shift-stat-label">疲劳指数</div>
+                    <div class="shift-stat-value fatigue" id="shiftFatigue">--</div>
+                </div>
+            </div>
+            <div class="shift-container">
+                <canvas id="shiftChart"></canvas>
+            </div>
+        </div>
+        <!-- 报警类型分布图 -->
+        <div class="card">
+            <h2 class="card-title">📋 报警类型分布</h2>
+            <div class="bed-selector">
+                <select id="typeBedSelector">
+                    <option value="">-- 全部床位 --</option>
+                </select>
+            </div>
+            <div class="shift-container">
+                <canvas id="typeChart"></canvas>
+            </div>
+        </div>
+
+        <!-- 阈值配置页面 -->
+        <div class="card full-width">
+            <h2 class="card-title">⚙️ 报警阈值配置</h2>
+            <div class="config-current">
+                <div class="config-current-item">
+                    <div class="config-current-label">EWMA λ</div>
+                    <div class="config-current-value" id="currentLambda">0.2</div>
+                </div>
+                <div class="config-current-item">
+                    <div class="config-current-label">σ 倍数</div>
+                    <div class="config-current-value" id="currentSigma">3.0</div>
+                </div>
+                <div class="config-current-item">
+                    <div class="config-current-label">高危阈值</div>
+                    <div class="config-current-value" id="currentHighThreshold">4</div>
+                </div>
+                <div class="config-current-item">
+                    <div class="config-current-label">热点高危比</div>
+                    <div class="config-current-value" id="currentHotspotRatio">30%</div>
+                </div>
+                <div class="config-current-item">
+                    <div class="config-current-label">热点分数</div>
+                    <div class="config-current-value" id="currentHotspotScore">50</div>
+                </div>
+            </div>
+            <div class="config-container">
+                <form class="config-form" id="configForm">
+                    <div class="config-field">
+                        <label for="cfgLambda">EWMA λ (衰减因子: 0.1-0.5)</label>
+                        <input type="number" id="cfgLambda" min="0.1" max="0.5" step="0.05" value="0.2">
+                    </div>
+                    <div class="config-field">
+                        <label for="cfgSigma">σ 倍数 (控制限: 2.0-4.0)</label>
+                        <input type="number" id="cfgSigma" min="2.0" max="4.0" step="0.5" value="3.0">
+                    </div>
+                    <div class="config-field">
+                        <label for="cfgHighThreshold">高危报警级别阈值 (3-5)</label>
+                        <input type="number" id="cfgHighThreshold" min="3" max="5" step="1" value="4">
+                    </div>
+                    <div class="config-field">
+                        <label for="cfgHotspotRatio">热点高危占比阈值 (%) (10-50)</label>
+                        <input type="number" id="cfgHotspotRatio" min="10" max="50" step="5" value="30">
+                    </div>
+                    <div class="config-field">
+                        <label for="cfgHotspotScore">热点疲劳指数阈值 (0-100)</label>
+                        <input type="number" id="cfgHotspotScore" min="0" max="100" step="5" value="50">
+                    </div>
+                </form>
+                <div class="config-actions">
+                    <button type="button" class="config-btn config-btn-reset" id="resetConfigBtn">重置</button>
+                    <button type="button" class="config-btn config-btn-preview" id="previewConfigBtn">预览效果</button>
+                </div>
+                <div class="config-preview-result" id="configPreviewResult">
+                    <h4>预览结果（基于当前配置）</h4>
+                    <div id="previewContent"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- TV Mode Overlay -->
+    <div class="tv-mode" id="tvMode">
+        <div class="tv-content">
+            <div class="tv-card">
+                <div class="tv-title">📊 床位疲劳指数</div>
+                <div id="tvBedRanking"></div>
+            </div>
+            <div class="tv-card">
+                <div class="tv-title">🔥 报警热力图</div>
+                <canvas id="tvHeatmapCanvas" width="600" height="350"></canvas>
+            </div>
+        </div>
+        <div class="tv-auto-scroll">自动轮播中 - 按 ESC 退出</div>
+    </div>
+
+    <script>
+        // 全局配置
+        const API_BASE = window.location.origin;
+        let allBeds = [];
+        let heatmapData = null;
+        let trendChart = null;
+        let shiftChart = null;
+        // eslint-disable-next-line no-undef
+        let typeChartInstance = null;
+
+        // Canvas 热力图参数
+        const CANVAS_PADDING = 60;
+        const CELL_WIDTH = 30;
+        const CELL_HEIGHT = 28;
+
+        // 默认配置值
+        const DEFAULT_CONFIG = {
+            lambda: 0.2,
+            sigma: 3.0,
+            highThreshold: 4,
+            hotspotRatio: 30,
+            hotspotScore: 50
+        };
+
+        // 当前配置
+        let currentConfig = { ...DEFAULT_CONFIG };
+
+        // 更新当前配置显示
+        function updateCurrentConfigDisplay() {
+            document.getElementById('currentLambda').textContent = currentConfig.lambda.toFixed(2);
+            document.getElementById('currentSigma').textContent = currentConfig.sigma.toFixed(1);
+            document.getElementById('currentHighThreshold').textContent = currentConfig.highThreshold;
+            document.getElementById('currentHotspotRatio').textContent = currentConfig.hotspotRatio + '%';
+            document.getElementById('currentHotspotScore').textContent = currentConfig.hotspotScore;
+        }
+
+        // 颜色映射函数
+        function getHeatmapColor(value, max) {
+            const ratio = max > 0 ? value / max : 0;
+            if (ratio < 0.25) return '#1e3a5f';
+            if (ratio < 0.5) return '#2e6b8a';
+            if (ratio < 0.75) return '#ffa502';
+            return '#ff4757';
+        }
+
+        // 初始化图例
+        function initLegend() {
+            const legend = document.getElementById('legendGradient');
+            const colors = ['#1e3a5f', '#2e6b8a', '#ffa502', '#ff4757'];
+            colors.forEach(c => {
+                const span = document.createElement('span');
+                span.style.backgroundColor = c;
+                legend.appendChild(span);
+            });
+        }
+
+        // 绘制 Canvas 热力图
+        function drawHeatmapCanvas(canvasId, beds, hours, data, max_count) {
+            const canvas = document.getElementById(canvasId);
+            if (!canvas) return;
+
+            const ctx = canvas.getContext('2d');
+            const width = canvas.width;
+            const height = canvas.height;
+
+            // 计算尺寸
+            const bedCount = beds.length;
+            const hourCount = hours.length;
+            const labelWidth = 70;
+            const labelHeight = 30;
+            const cellW = Math.min(CELL_WIDTH, (width - labelWidth) / hourCount);
+            const cellH = Math.min(CELL_HEIGHT, (height - labelHeight) / bedCount);
+            const startX = labelWidth;
+            const startY = labelHeight;
+
+            // 清空画布
+            ctx.fillStyle = '#1a1a2e';
+            ctx.fillRect(0, 0, width, height);
+
+            // 绘制小时标签
+            ctx.fillStyle = '#888';
+            ctx.font = '11px -apple-system, BlinkMacSystemFont, sans-serif';
+            ctx.textAlign = 'center';
+            hours.forEach((h, i) => {
+                const x = startX + i * cellW + cellW / 2;
+                ctx.fillText(h.toString(), x, labelHeight - 5);
+            });
+
+            // 绘制床位标签
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
+            beds.forEach((bed_id, i) => {
+                const y = startY + i * cellH + cellH / 2;
+                ctx.fillText(bed_id.replace('Bed_', ''), labelWidth - 8, y);
+            });
+
+            // 绘制热力图单元格
+            beds.forEach((bed_id, row) => {
+                const bedData = data[bed_id] || [];
+                hours.forEach((h, col) => {
+                    const value = bedData[h] || 0;
+                    const color = getHeatmapColor(value, max_count);
+                    const x = startX + col * cellW;
+                    const y = startY + row * cellH;
+
+                    ctx.fillStyle = color;
+                    ctx.fillRect(x + 1, y + 1, cellW - 2, cellH - 2);
+
+                    // 显示数字（如果单元格够大）
+                    if (cellW > 20 && cellH > 16 && value > 0) {
+                        ctx.fillStyle = value > max_count * 0.5 ? '#fff' : '#ccc';
+                        ctx.font = '10px -apple-system, sans-serif';
+                        ctx.textAlign = 'center';
+                        ctx.textBaseline = 'middle';
+                        ctx.fillText(value.toString(), x + cellW / 2, y + cellH / 2);
+                    }
+                });
+            });
+
+            // 绘制边框
+            ctx.strokeStyle = '#3a3a5c';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(startX, startY, hourCount * cellW, bedCount * cellH);
+        }
+
+        // 显示热力图提示框
+        function showHeatmapTooltip(canvasId, event, beds, hours, data, max_count) {
+            const canvas = document.getElementById(canvasId);
+            const tooltip = document.getElementById('heatmapTooltip');
+            if (!canvas || !tooltip) return;
+
+            const rect = canvas.getBoundingClientRect();
+            const x = event.clientX - rect.left;
+            const y = event.clientY - rect.top;
+
+            const labelWidth = 70;
+            const labelHeight = 30;
+            const cellW = Math.min(CELL_WIDTH, (canvas.width - labelWidth) / hours.length);
+            const cellH = Math.min(CELL_HEIGHT, (canvas.height - labelHeight) / beds.length);
+
+            // 计算悬停的单元格
+            const col = Math.floor((x - labelWidth) / cellW);
+            const row = Math.floor((y - labelHeight) / cellH);
+
+            if (col >= 0 && col < hours.length && row >= 0 && row < beds.length) {
+                const bed_id = beds[row];
+                const hour = hours[col];
+                const value = data[bed_id] ? (data[bed_id][hour] || 0) : 0;
+
+                tooltip.innerHTML = `<strong>${bed_id}</strong><br>${hour}:00 - ${value}次报警`;
+                tooltip.style.left = (event.clientX - rect.left + 10) + 'px';
+                tooltip.style.top = (event.clientY - rect.top - 30) + 'px';
+                tooltip.style.display = 'block';
+            } else {
+                tooltip.style.display = 'none';
+            }
+        }
+
+        // 加载床位疲劳数据
+        async function loadFatigueData() {
+            const container = document.getElementById('bedRanking');
+            try {
+                const response = await fetch(`${API_BASE}/api/alarms`);
+                const result = await response.json();
+
+                if (!result.success) {
+                    throw new Error(result.error || '获取数据失败');
+                }
+
+                const records = result.data;
+
+                // 按床位聚合计算疲劳指数
+                const bedStats = {};
+                records.forEach(r => {
+                    if (!bedStats[r.bed_id]) {
+                        bedStats[r.bed_id] = {
+                            total: 0,
+                            high: 0,
+                            level4: 0,
+                            level5: 0
+                        };
+                    }
+                    bedStats[r.bed_id].total++;
+                    if (r.alarm_level >= 4) bedStats[r.bed_id].high++;
+                    if (r.alarm_level === 4) bedStats[r.bed_id].level4++;
+                    if (r.alarm_level === 5) bedStats[r.bed_id].level5++;
+                });
+
+                // 计算疲劳指数并排序
+                const rankings = Object.entries(bedStats)
+                    .map(([bed_id, stats]) => {
+                        const highRatio = stats.high / stats.total;
+                        const fatigueScore = Math.min(100,
+                            (highRatio * 2.0 * 0.5 + (stats.high / stats.total) * 1.0 * 0.3) * 100 +
+                            (stats.total > 100 ? 20 : stats.total > 50 ? 10 : 0)
+                        );
+                        return {
+                            bed_id,
+                            total: stats.total,
+                            highRatio: (highRatio * 100).toFixed(1),
+                            fatigueScore: fatigueScore.toFixed(1),
+                            isHotspot: highRatio > 0.3 && fatigueScore > 50
+                        };
+                    })
+                    .sort((a, b) => parseFloat(b.fatigueScore) - parseFloat(a.fatigueScore));
+
+                // 渲染表格
+                let html = `
+                    <table class="bed-table">
+                        <thead>
+                            <tr>
+                                <th>床位</th>
+                                <th>总报警</th>
+                                <th>高危占比</th>
+                                <th>疲劳指数</th>
+                                <th>状态</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                `;
+
+                rankings.forEach((bed, i) => {
+                    const badgeClass = bed.isHotspot ? 'badge-danger' :
+                                       parseFloat(bed.highRatio) > 20 ? 'badge-warning' : 'badge-success';
+                    const badgeText = bed.isHotspot ? '🔥热点' :
+                                      parseFloat(bed.highRatio) > 20 ? '⚠️关注' : '✓正常';
+
+                    html += `
+                        <tr>
+                            <td><strong>${bed.bed_id}</strong></td>
+                            <td>${bed.total}</td>
+                            <td>${bed.highRatio}%</td>
+                            <td><strong style="color:#00d4ff">${bed.fatigueScore}</strong></td>
+                            <td><span class="badge ${badgeClass}">${badgeText}</span></td>
+                        </tr>
+                    `;
+                });
+
+                html += '</tbody></table>';
+                container.innerHTML = html;
+
+                // 更新床位选择器
+                updateBedSelector(Object.keys(bedStats));
+                updateShiftBedSelector(Object.keys(bedStats));
+                updateTypeBedSelector(Object.keys(bedStats));
+
+            } catch (error) {
+                container.innerHTML = `<div class="error">加载失败: ${error.message}</div>`;
+            }
+        }
+
+        // 加载热力图数据
+        async function loadHeatmapData() {
+            try {
+                const response = await fetch(`${API_BASE}/api/heatmap`);
+                const result = await response.json();
+
+                if (!result.success) {
+                    throw new Error(result.error || '获取热力图数据失败');
+                }
+
+                const { beds, hours, data, max_count } = result.data;
+                allBeds = beds;
+                heatmapData = result.data;
+
+                // 绘制主热力图
+                const canvas = document.getElementById('heatmapCanvas');
+                if (canvas) {
+                    // 设置 canvas 尺寸
+                    canvas.width = Math.max(800, 70 + 24 * 30);
+                    canvas.height = Math.max(400, 30 + beds.length * 28);
+                    drawHeatmapCanvas('heatmapCanvas', beds, hours, data, max_count);
+                }
+
+                // 绘制 TV 模式热力图（如果 TV 模式已激活）
+                const tvCanvas = document.getElementById('tvHeatmapCanvas');
+                if (tvCanvas && document.getElementById('tvMode').classList.contains('active')) {
+                    drawHeatmapCanvas('tvHeatmapCanvas', beds, hours, data, max_count);
+                }
+
+            } catch (error) {
+                console.error('热力图加载失败:', error);
+            }
+        }
+
+        // 全屏功能
+        function setupFullscreen() {
+            const fullscreenBtn = document.getElementById('fullscreenBtn');
+            const tvMode = document.getElementById('tvMode');
+
+            if (fullscreenBtn && tvMode) {
+                fullscreenBtn.addEventListener('click', () => {
+                    if (tvMode.classList.contains('active')) {
+                        tvMode.classList.remove('active');
+                        document.exitFullscreen?.();
+                    } else {
+                        tvMode.classList.add('active');
+                        // 绘制 TV 模式热力图
+                        if (heatmapData) {
+                            const { beds, hours, data, max_count } = heatmapData;
+                            const tvCanvas = document.getElementById('tvHeatmapCanvas');
+                            if (tvCanvas) {
+                                drawHeatmapCanvas('tvHeatmapCanvas', beds, hours, data, max_count);
+                            }
+                            // 更新 TV 模式床位排名
+                            updateTVBedRanking();
+                        }
+                        // 尝试全屏
+                        document.documentElement.requestFullscreen?.();
+                    }
+                });
+
+                // ESC 退出 TV 模式
+                document.addEventListener('keydown', (e) => {
+                    if (e.key === 'Escape' && tvMode.classList.contains('active')) {
+                        tvMode.classList.remove('active');
+                        document.exitFullscreen?.();
+                    }
+                });
+            }
+        }
+
+        // 更新 TV 模式床位排名
+        function updateTVBedRanking() {
+            const container = document.getElementById('tvBedRanking');
+            if (!container) return;
+
+            // 复用床位排名数据，重新渲染为 TV 模式样式
+            const table = document.querySelector('#bedRanking table');
+            if (table) {
+                container.innerHTML = table.outerHTML;
+            }
+        }
+
+        // 更新床位选择器
+        function updateBedSelector(beds) {
+            const selector = document.getElementById('trendBedSelector');
+            if (!selector) return;
+
+            // 保留第一项 "-- 选择床位 --"
+            const firstOption = selector.options[0];
+            selector.innerHTML = '';
+            selector.appendChild(firstOption);
+
+            beds.forEach(bed_id => {
+                const option = document.createElement('option');
+                option.value = bed_id;
+                option.textContent = bed_id;
+                selector.appendChild(option);
+            });
+
+            // 绑定选择事件
+            selector.onchange = () => {
+                const bedId = selector.value;
+                if (bedId) {
+                    loadTrendData(bedId);
+                }
+            };
+
+            // 默认选中第一个床位
+            if (beds.length > 0) {
+                selector.value = beds[0];
+                loadTrendData(beds[0]);
+            }
+        }
+
+        // 加载床位趋势数据
+        async function loadTrendData(bedId) {
+            try {
+                const response = await fetch(`${API_BASE}/api/trend/${bedId}`);
+                const result = await response.json();
+
+                if (!result.success) {
+                    throw new Error(result.error || '获取趋势数据失败');
+                }
+
+                renderTrendChart(result.data);
+
+            } catch (error) {
+                console.error('趋势数据加载失败:', error);
+            }
+        }
+
+        // 渲染趋势图
+        function renderTrendChart(trendData) {
+            const canvas = document.getElementById('trendChart');
+            if (!canvas) return;
+
+            const labels = trendData.map(d => d.date.slice(5)); // MM-DD格式
+            const fatigueData = trendData.map(d => d.fatigue_index);
+            const alarmsData = trendData.map(d => d.total_alarms);
+            const highData = trendData.map(d => d.high_alarms);
+
+            // 如果已存在图表，先销毁
+            if (trendChart) {
+                trendChart.destroy();
+            }
+
+            trendChart = new Chart(canvas, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        {
+                            label: '疲劳指数',
+                            data: fatigueData,
+                            borderColor: '#00d4ff',
+                            backgroundColor: 'rgba(0, 212, 255, 0.1)',
+                            fill: true,
+                            tension: 0.4,
+                            yAxisID: 'y'
+                        },
+                        {
+                            label: '总报警数',
+                            data: alarmsData,
+                            borderColor: '#ffa502',
+                            backgroundColor: 'transparent',
+                            borderDash: [5, 5],
+                            tension: 0.4,
+                            yAxisID: 'y1'
+                        },
+                        {
+                            label: '高危报警',
+                            data: highData,
+                            borderColor: '#ff4757',
+                            backgroundColor: 'transparent',
+                            tension: 0.4,
+                            yAxisID: 'y1'
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    interaction: {
+                        mode: 'index',
+                        intersect: false
+                    },
+                    scales: {
+                        x: {
+                            grid: { color: 'rgba(255,255,255,0.1)' },
+                            ticks: { color: '#888' }
+                        },
+                        y: {
+                            type: 'linear',
+                            display: true,
+                            position: 'left',
+                            title: {
+                                display: true,
+                                text: '疲劳指数',
+                                color: '#00d4ff'
+                            },
+                            grid: { color: 'rgba(255,255,255,0.1)' },
+                            ticks: { color: '#00d4ff' },
+                            min: 0,
+                            max: 100
+                        },
+                        y1: {
+                            type: 'linear',
+                            display: true,
+                            position: 'right',
+                            title: {
+                                display: true,
+                                text: '报警数',
+                                color: '#ffa502'
+                            },
+                            grid: { drawOnChartArea: false },
+                            ticks: { color: '#ffa502' }
+                        }
+                    },
+                    plugins: {
+                        legend: {
+                            labels: { color: '#e0e0e0' }
+                        },
+                        tooltip: {
+                            backgroundColor: 'rgba(0,0,0,0.8)',
+                            titleColor: '#00d4ff',
+                            bodyColors: ['#00d4ff', '#ffa502', '#ff4757']
+                        }
+                    }
+                }
+            });
+        }
+
+        // 更新床位选择器（趋势图）
+        function updateBedSelector(beds) {
+            const selector = document.getElementById('trendBedSelector');
+            if (!selector) return;
+
+            const firstOption = selector.options[0];
+            selector.innerHTML = '';
+            selector.appendChild(firstOption);
+
+            beds.forEach(bed_id => {
+                const option = document.createElement('option');
+                option.value = bed_id;
+                option.textContent = bed_id;
+                selector.appendChild(option);
+            });
+
+            selector.onchange = () => {
+                const bedId = selector.value;
+                if (bedId) {
+                    loadTrendData(bedId);
+                }
+            };
+
+            if (beds.length > 0) {
+                selector.value = beds[0];
+                loadTrendData(beds[0]);
+            }
+        }
+
+        // 更新床位选择器（班次对比）
+        function updateShiftBedSelector(beds) {
+            const selector = document.getElementById('shiftBedSelector');
+            if (!selector) return;
+
+            const firstOption = selector.options[0];
+            selector.innerHTML = '';
+            selector.appendChild(firstOption);
+
+            beds.forEach(bed_id => {
+                const option = document.createElement('option');
+                option.value = bed_id;
+                option.textContent = bed_id;
+                selector.appendChild(option);
+            });
+
+            selector.onchange = () => {
+                const bedId = selector.value;
+                if (bedId) {
+                    loadShiftData(bedId);
+                }
+            };
+
+            if (beds.length > 0) {
+                selector.value = beds[0];
+                loadShiftData(beds[0]);
+            }
+        }
+
+        // 加载床位趋势数据
+        async function loadTrendData(bedId) {
+            try {
+                const response = await fetch(`${API_BASE}/api/trend/${bedId}`);
+                const result = await response.json();
+
+                if (!result.success) {
+                    throw new Error(result.error || '获取趋势数据失败');
+                }
+
+                renderTrendChart(result.data);
+
+            } catch (error) {
+                console.error('趋势数据加载失败:', error);
+            }
+        }
+
+        // 加载班次对比数据
+        async function loadShiftData(bedId) {
+            try {
+                const response = await fetch(`${API_BASE}/api/shifts/${bedId}`);
+                const result = await response.json();
+
+                if (!result.success) {
+                    throw new Error(result.error || '获取班次数据失败');
+                }
+
+                renderShiftChart(result.data);
+
+            } catch (error) {
+                console.error('班次数据加载失败:', error);
+            }
+        }
+
+        // 渲染班次对比图表
+        function renderShiftChart(shiftData) {
+            const canvas = document.getElementById('shiftChart');
+            if (!canvas) return;
+
+            const dayAlarms = document.getElementById('dayAlarms');
+            const nightAlarms = document.getElementById('nightAlarms');
+            const shiftFatigue = document.getElementById('shiftFatigue');
+
+            if (dayAlarms) dayAlarms.textContent = shiftData.day_alarms || 0;
+            if (nightAlarms) nightAlarms.textContent = shiftData.night_alarms || 0;
+            if (shiftFatigue) shiftFatigue.textContent = (shiftData.fatigue_index || 0).toFixed(1);
+
+            if (shiftChart) {
+                shiftChart.destroy();
+            }
+
+            const labels = shiftData.daily ? Object.keys(shiftData.daily).sort() : [];
+            const dayData = labels.map(d => shiftData.daily[d].day);
+            const nightData = labels.map(d => shiftData.daily[d].night);
+
+            shiftChart = new Chart(canvas, {
+                type: 'bar',
+                data: {
+                    labels: labels.map(d => d.slice(5)),
+                    datasets: [
+                        {
+                            label: '白班报警',
+                            data: dayData,
+                            backgroundColor: 'rgba(255, 165, 2, 0.7)',
+                            borderColor: '#ffa502',
+                            borderWidth: 1
+                        },
+                        {
+                            label: '夜班报警',
+                            data: nightData,
+                            backgroundColor: 'rgba(0, 212, 255, 0.7)',
+                            borderColor: '#00d4ff',
+                            borderWidth: 1
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    scales: {
+                        x: {
+                            grid: { color: 'rgba(255,255,255,0.1)' },
+                            ticks: { color: '#888' }
+                        },
+                        y: {
+                            grid: { color: 'rgba(255,255,255,0.1)' },
+                            ticks: { color: '#888' },
+                            beginAtZero: true
+                        }
+                    },
+                    plugins: {
+                        legend: {
+                            labels: { color: '#e0e0e0' }
+                        },
+                        tooltip: {
+                            backgroundColor: 'rgba(0,0,0,0.8)',
+                            titleColor: '#00d4ff'
+                        }
+                    }
+                }
+            });
+        }
+
+        // 更新床位选择器（报警类型分布）
+        function updateTypeBedSelector(beds) {
+            const selector = document.getElementById('typeBedSelector');
+            if (!selector) return;
+
+            const firstOption = selector.options[0];
+            selector.innerHTML = '';
+            selector.appendChild(firstOption);
+
+            beds.forEach(bed_id => {
+                const option = document.createElement('option');
+                option.value = bed_id;
+                option.textContent = bed_id;
+                selector.appendChild(option);
+            });
+
+            selector.onchange = () => {
+                const bedId = selector.value;
+                loadTypeData(bedId || null);
+            };
+
+            // Load all beds by default
+            loadTypeData(null);
+        }
+
+        // 加载报警类型分布数据
+        async function loadTypeData(bedId) {
+            try {
+                const url = bedId
+                    ? `${API_BASE}/api/alarm-types?bed_id=${encodeURIComponent(bedId)}`
+                    : `${API_BASE}/api/alarm-types`;
+                const response = await fetch(url);
+                const result = await response.json();
+
+                if (!result.success) {
+                    throw new Error(result.error || '获取报警类型数据失败');
+                }
+
+                renderTypeChart(result.data);
+
+            } catch (error) {
+                console.error('报警类型数据加载失败:', error);
+            }
+        }
+
+        // 渲染报警类型分布图
+        function renderTypeChart(typeData) {
+            const canvas = document.getElementById('typeChart');
+            if (!canvas) return;
+
+            const labels = Object.keys(typeData);
+            const totals = labels.map(l => typeData[l].total);
+            const highCounts = labels.map(l => typeData[l].high_count);
+
+            if (window.typeChartInstance) {
+                window.typeChartInstance.destroy();
+            }
+
+            window.typeChartInstance = new Chart(canvas, {
+                type: 'doughnut',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        {
+                            label: '总报警数',
+                            data: totals,
+                            backgroundColor: [
+                                'rgba(255, 71, 87, 0.7)',
+                                'rgba(255, 165, 2, 0.7)',
+                                'rgba(0, 212, 255, 0.7)',
+                                'rgba(46, 213, 115, 0.7)',
+                                'rgba(155, 89, 182, 0.7)',
+                                'rgba(255, 99, 132, 0.7)',
+                                'rgba(54, 162, 235, 0.7)',
+                                'rgba(255, 206, 86, 0.7)',
+                                'rgba(75, 192, 192, 0.7)',
+                                'rgba(153, 102, 255, 0.7)',
+                                'rgba(255, 159, 64, 0.7)',
+                                'rgba(199, 199, 199, 0.7)',
+                                'rgba(83, 99, 158, 0.7)',
+                                'rgba(100, 181, 246, 0.7)',
+                                'rgba(233, 150, 122, 0.7)'
+                            ],
+                            borderColor: 'rgba(30, 30, 50, 0.8)',
+                            borderWidth: 2
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    plugins: {
+                        legend: {
+                            position: 'right',
+                            labels: {
+                                color: '#e0e0e0',
+                                font: { size: 11 },
+                                generateLabels: function(chart) {
+                                    const data = chart.data;
+                                    if (data.labels.length && data.datasets.length) {
+                                        return data.labels.map((label, i) => {
+                                            const value = data.datasets[0].data[i];
+                                            const meta = chart.getDatasetMeta(0);
+                                            const style = meta.controller.getStyle(i);
+                                            return {
+                                                text: `${label} (${value})`,
+                                                fillStyle: style.backgroundColor,
+                                                strokeStyle: style.borderColor,
+                                                lineWidth: style.borderWidth,
+                                                hidden: !chart.getDataVisibility(i),
+                                                index: i
+                                            };
+                                        });
+                                    }
+                                    return [];
+                                }
+                            }
+                        },
+                        tooltip: {
+                            backgroundColor: 'rgba(0,0,0,0.8)',
+                            titleColor: '#00d4ff',
+                            bodyColor: '#e0e0e0',
+                            callbacks: {
+                                label: function(context) {
+                                    const label = context.label;
+                                    const value = context.raw;
+                                    const itemData = typeData[label];
+                                    const highRatio = itemData ? itemData.high_ratio : 0;
+                                    return [
+                                        `总报警: ${value}`,
+                                        `高危: ${itemData ? itemData.high_count : 0} (${highRatio}%)`
+                                    ];
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // 初始化阈值配置功能
+        function initConfig() {
+            const form = document.getElementById('configForm');
+            const previewBtn = document.getElementById('previewConfigBtn');
+            const resetBtn = document.getElementById('resetConfigBtn');
+
+            if (previewBtn) {
+                previewBtn.addEventListener('click', previewConfig);
+            }
+
+            if (resetBtn) {
+                resetBtn.addEventListener('click', resetConfig);
+            }
+
+            // 输入时实时更新显示
+            if (form) {
+                form.addEventListener('input', () => {
+                    // 实时校验范围
+                    validateConfigInput();
+                });
+            }
+
+            updateCurrentConfigDisplay();
+        }
+
+        // 校验配置输入
+        function validateConfigInput() {
+            const lambda = document.getElementById('cfgLambda');
+            const sigma = document.getElementById('cfgSigma');
+            const highThreshold = document.getElementById('cfgHighThreshold');
+            const hotspotRatio = document.getElementById('cfgHotspotRatio');
+            const hotspotScore = document.getElementById('cfgHotspotScore');
+
+            if (lambda) {
+                lambda.value = Math.max(0.1, Math.min(0.5, parseFloat(lambda.value) || 0.2)).toFixed(2);
+            }
+            if (sigma) {
+                sigma.value = Math.max(2.0, Math.min(4.0, parseFloat(sigma.value) || 3.0)).toFixed(1);
+            }
+            if (highThreshold) {
+                highThreshold.value = Math.max(3, Math.min(5, parseInt(highThreshold.value) || 4));
+            }
+            if (hotspotRatio) {
+                hotspotRatio.value = Math.max(10, Math.min(50, parseInt(hotspotRatio.value) || 30));
+            }
+            if (hotspotScore) {
+                hotspotScore.value = Math.max(0, Math.min(100, parseInt(hotspotScore.value) || 50));
+            }
+        }
+
+        // 预览配置效果
+        async function previewConfig() {
+            const previewResult = document.getElementById('configPreviewResult');
+            const previewContent = document.getElementById('previewContent');
+            if (!previewResult || !previewContent) return;
+
+            // 获取当前表单值
+            const lambda = parseFloat(document.getElementById('cfgLambda').value) || 0.2;
+            const sigma = parseFloat(document.getElementById('cfgSigma').value) || 3.0;
+            const highThreshold = parseInt(document.getElementById('cfgHighThreshold').value) || 4;
+            const hotspotRatio = parseInt(document.getElementById('cfgHotspotRatio').value) || 30;
+            const hotspotScore = parseInt(document.getElementById('cfgHotspotScore').value) || 50;
+
+            try {
+                // 调用 API 获取数据重新计算
+                const response = await fetch(`${API_BASE}/api/alarms`);
+                const result = await response.json();
+
+                if (!result.success) {
+                    throw new Error(result.error || '获取数据失败');
+                }
+
+                const records = result.data;
+
+                // 按床位聚合计算疲劳指数
+                const bedStats = {};
+                records.forEach(r => {
+                    if (!bedStats[r.bed_id]) {
+                        bedStats[r.bed_id] = { total: 0, high: 0 };
+                    }
+                    bedStats[r.bed_id].total++;
+                    if (r.alarm_level >= highThreshold) bedStats[r.bed_id].high++;
+                });
+
+                // 使用新配置计算热点
+                const previewItems = [];
+                let hotspotCount = 0;
+
+                Object.entries(bedStats).forEach(([bed_id, stats]) => {
+                    const highRatio = (stats.high / stats.total) * 100;
+                    const fatigueScore = Math.min(100, (highRatio / 100 * 2.0 * 0.5 + (stats.high / stats.total) * 1.0 * 0.3) * 100 +
+                        (stats.total > 100 ? 20 : stats.total > 50 ? 10 : 0));
+
+                    const isHotspot = highRatio >= hotspotRatio && fatigueScore >= hotspotScore;
+                    if (isHotspot) hotspotCount++;
+
+                    previewItems.push({
+                        bed_id,
+                        total: stats.total,
+                        high_ratio: highRatio.toFixed(1),
+                        fatigue_score: fatigueScore.toFixed(1),
+                        is_hotspot: isHotspot
+                    });
+                });
+
+                // 按疲劳指数排序
+                previewItems.sort((a, b) => parseFloat(b.fatigue_score) - parseFloat(a.fatigue_score));
+
+                // 渲染预览结果
+                let html = '';
+                previewItems.slice(0, 5).forEach(item => {
+                    const hotspotClass = item.is_hotspot ? 'style="color:#ff4757;font-weight:600"' : '';
+                    html += `
+                        <div class="config-preview-item">
+                            <span ${hotspotClass}>${item.bed_id}</span>
+                            <span>总报警: ${item.total} | 高危比: ${item.high_ratio}% | 疲劳指数: ${item.fatigue_score}</span>
+                            <span>${item.is_hotspot ? '🔥 热点' : '✓ 正常'}</span>
+                        </div>
+                    `;
+                });
+
+                if (previewItems.length > 5) {
+                    html += `<div class="config-preview-item" style="color:#888;font-size:0.85em">...还有 ${previewItems.length - 5} 个床位</div>`;
+                }
+
+                html += `<div class="config-preview-item" style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.2)">`;
+                html += `<strong>热点床位数: ${hotspotCount} / ${previewItems.length}</strong></div>`;
+
+                previewContent.innerHTML = html;
+                previewResult.classList.add('active');
+
+            } catch (error) {
+                previewContent.innerHTML = `<div style="color:#ff6b6b">预览失败: ${error.message}</div>`;
+                previewResult.classList.add('active');
+            }
+        }
+
+        // 重置配置
+        function resetConfig() {
+            document.getElementById('cfgLambda').value = DEFAULT_CONFIG.lambda.toFixed(2);
+            document.getElementById('cfgSigma').value = DEFAULT_CONFIG.sigma.toFixed(1);
+            document.getElementById('cfgHighThreshold').value = DEFAULT_CONFIG.highThreshold;
+            document.getElementById('cfgHotspotRatio').value = DEFAULT_CONFIG.hotspotRatio;
+            document.getElementById('cfgHotspotScore').value = DEFAULT_CONFIG.hotspotScore;
+
+            const previewResult = document.getElementById('configPreviewResult');
+            if (previewResult) {
+                previewResult.classList.remove('active');
+            }
+        }
+
+        // 更新最后更新时间
+        function updateLastTime() {
+            const now = new Date();
+            document.getElementById('lastUpdate').textContent =
+                `最后更新: ${now.toLocaleTimeString('zh-CN')}`;
+        }
+
+        // 初始化
+        function init() {
+            initLegend();
+            initConfig();
+            loadFatigueData();
+            loadHeatmapData();
+            updateLastTime();
+            setupFullscreen();
+
+            // 设置热力图悬停提示
+            const canvas = document.getElementById('heatmapCanvas');
+            const tooltip = document.getElementById('heatmapTooltip');
+            if (canvas && tooltip) {
+                canvas.addEventListener('mousemove', (e) => {
+                    if (heatmapData) {
+                        showHeatmapTooltip('heatmapCanvas', e,
+                            heatmapData.beds, heatmapData.hours,
+                            heatmapData.data, heatmapData.max_count);
+                    }
+                });
+                canvas.addEventListener('mouseleave', () => {
+                    tooltip.style.display = 'none';
+                });
+            }
+
+            // 每60秒刷新一次
+            setInterval(() => {
+                loadFatigueData();
+                loadHeatmapData();
+                updateLastTime();
+            }, 60000);
+        }
+
+        // 启动
+        init();
+    </script>
+</body>
+</html>

@@ -1,0 +1,58 @@
+# ICU Alarm Fatigue Dashboard - Docker Compose Configuration
+# Orchestrates Python FastAPI (engine) + Node.js Web (frontend/API)
+
+version: '3.8'
+
+services:
+  # Python FastAPI Engine - performs EWMA/Fatigue analysis
+  python-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: python-stage
+    container_name: icu-fatigue-python-api
+    ports:
+      - "8001:8001"
+    environment:
+      - PYTHON_API_PORT=8001
+      - DATA_DIR=/app/data
+    volumes:
+      # Mount data directory for persistent sample data
+      - ./data:/app/data:ro
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      - icu-fatigue-network
+
+  # Node.js Web Service - serves dashboard and proxies to Python API
+  node-web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: node-stage
+    container_name: icu-fatigue-node-web
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_API_PORT=3000
+      - PYTHON_API_URL=http://python-api:8001
+    depends_on:
+      - python-api
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
+    networks:
+      - icu-fatigue-network
+
+networks:
+  icu-fatigue-network:
+    driver: bridge
